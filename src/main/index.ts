@@ -19,6 +19,7 @@ import { run, spawnTracked } from './process.js';
 import { inspectGameDirectory, StateStore } from './store.js';
 import { RuntimeManager } from './runtime.js';
 import { prepareProtonRunner, syncPrefixUserLocale, syncUnrealCultureGameIni, type ProtonRunner } from './proton.js';
+import { findMaPCEngine, type MaPCEngine } from './mapc-engine.js';
 import { highballEngineInstalled, HIGHBALL_ENGINE_TAG, installHighballEngine } from './highball-engine.js';
 import { prepareMacRunner } from './mac-engine.js';
 import { macRuntimeAvailable, runtimeDllDirectory, serviceSocketPathFits, syncMacDualSenseCompatibility } from './mac-launch.js';
@@ -238,17 +239,20 @@ function snapshot(): AppSnapshot {
 
 let highballInstall: { installing: boolean; downloadedBytes?: number; totalBytes?: number; phase?: string; error?: string } = { installing: false };
 let detectedCrossOver: { standard?: CrossOverInstall; preview?: CrossOverInstall; fex?: CrossOverInstall } = {};
+let detectedMaPC: MaPCEngine | undefined;
 async function refreshMacEngineDetection(): Promise<MacEngineStatus> {
   if (process.platform !== 'darwin') throw Error('Wine engine detection is available on macOS only.');
   const [standard, preview, fex] = await Promise.all([findCrossOver(), findCrossOverPreview(), findCrossOverPreviewFex()]);
   detectedCrossOver = { standard, preview, fex };
+  detectedMaPC = await findMaPCEngine();
   return macEngineStatus();
 }
 function macEngineStatus(): MacEngineStatus {
   return { ...highballInstall, highballInstalled: Boolean(highballEngineInstalled(path.dirname(store.settings.runtimeRoot))), highballTag: HIGHBALL_ENGINE_TAG,
     crossoverInstalled: Boolean(detectedCrossOver.standard), crossoverVersion: detectedCrossOver.standard?.version,
     crossoverPreviewInstalled: Boolean(detectedCrossOver.preview), crossoverPreviewVersion: detectedCrossOver.preview?.version,
-    crossoverPreviewFexSupported: Boolean(detectedCrossOver.fex), crossoverPreviewFexVersion: detectedCrossOver.fex?.version };
+    crossoverPreviewFexSupported: Boolean(detectedCrossOver.fex), crossoverPreviewFexVersion: detectedCrossOver.fex?.version,
+    mapcInstalled: Boolean(detectedMaPC), mapcVersion: detectedMaPC?.version, mapcD3DMetalVersion: detectedMaPC?.d3dmetalVersion };
 }
 async function installHighball(): Promise<void> {
   if (process.platform !== 'darwin') throw Error('Il motore Highball è disponibile solo su macOS.');
@@ -1079,8 +1083,8 @@ async function prepareGameLaunch(id: string): Promise<void> {
       launchWrapper = macOptions;
       args[2] = macOptions.command;
       Object.assign(environment, macOptions.environment);
-      if (game.launchTools?.dlss) addGameLog(macEngine === 'highball'
-        ? 'DLSS launch tool applies to CrossOver; the current engine is Highball.'
+      if (game.launchTools?.dlss) addGameLog(macEngine === 'highball' || macEngine === 'mapc'
+        ? `DLSS launch tool applies to CrossOver; the current engine is ${macEngine === 'mapc' ? 'MaPC' : 'Highball'}.`
         : 'CrossOver DLSS support enabled for this game. Select DLSS in the game graphics settings when available.');
     }
     if (isMac && protonRunner) await syncMacDualSenseCompatibility(wineCommand, gamePrefix, game.launchTools?.dualSenseCompatibility === true, environment, addGameLog);
@@ -1110,7 +1114,7 @@ async function prepareGameLaunch(id: string): Promise<void> {
       const playFabProxy = path.join(path.dirname(wine), '..', 'share', 'xodus-nexus', 'compat', 'PlayFabGameSave.dll');
       if (isMac && existsSync(playFabProxy)) environment.NEXUS_PGS_PROXY = playFabProxy;
     }
-    if (isMac && protonRunner) addGameLog(`${macEngine === 'highball' ? 'Prefisso Highball' : 'CrossOver bottle'}: ${protonRunner.compatibilityDataPath}`);
+    if (isMac && protonRunner) addGameLog(`${macEngine === 'mapc' ? 'Prefisso MaPC' : macEngine === 'highball' ? 'Prefisso Highball' : 'CrossOver bottle'}: ${protonRunner.compatibilityDataPath}`);
     else if (protonRunner) addGameLog(`Proton prefix: ${protonRunner.compatibilityDataPath}/pfx`);
     else await fs.mkdir(legacyPrefixRoot, { recursive: true });
     const tracked = await spawnGameProcess(binary, args, {
@@ -1775,7 +1779,7 @@ function registerIpc(): void {
     if (typeof patch.runtimeRoot === 'string') allowed.runtimeRoot = path.resolve(patch.runtimeRoot);
     if (typeof patch.verboseLogs === 'boolean') allowed.verboseLogs = patch.verboseLogs;
     if (typeof patch.firstRunCompleted === 'boolean') allowed.firstRunCompleted = patch.firstRunCompleted;
-    if (process.platform === 'darwin' && (patch.macEngine === 'crossover' || patch.macEngine === 'crossover-preview' || patch.macEngine === 'crossover-preview-fex' || patch.macEngine === 'highball')) {
+    if (process.platform === 'darwin' && (patch.macEngine === 'crossover' || patch.macEngine === 'crossover-preview' || patch.macEngine === 'crossover-preview-fex' || patch.macEngine === 'highball' || patch.macEngine === 'mapc')) {
       if (patch.macEngine !== store.settings.macEngine) ensureIdle();
       allowed.macEngine = patch.macEngine;
     }

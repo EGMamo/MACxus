@@ -4,6 +4,7 @@ import type { MacEngine } from '../shared/types.js';
 import { bundledRuntimeDllDirectory, findCrossOver, findCrossOverPreview, findCrossOverPreviewFex, prepareCrossOverRunner, runtimeOverrideDirectory, type CrossOverInstall, type RuntimeDllSource } from './crossover.js';
 import { highballEngineInstalled, highballOverrideDirectory, highballShimDirectory, prepareHighballRunner } from './highball-engine.js';
 import { CROSSOVER_MISSING } from './mac-launch.js';
+import { findMaPCEngine, MAPC_DEFAULT_ENV, MAPC_MISSING, prepareMaPCAdapter, type MaPCEngine } from './mapc-engine.js';
 import { effectiveMacEngine, loadMacProfiles, macProfileFor, type MacProfiles } from './mac-profiles.js';
 import type { ProtonRunner } from './proton.js';
 import { prepareGameCompatibilityPack, type CompatibilityPack, type CompatibilityPackRequest } from './game-compatibility-pack.js';
@@ -24,8 +25,9 @@ export interface MacRunnerDeps {
   findCrossOverPreview?: () => Promise<CrossOverInstall | undefined>;
   findCrossOverPreviewFex?: () => Promise<CrossOverInstall | undefined>;
   highballInstalled: (dataRoot: string) => string | undefined;
+  findMaPC?: () => Promise<MaPCEngine | undefined>;
   prepareCrossOver: (cx: CrossOverInstall, bottlesRoot: string, runtimeDlls: RuntimeDllSource, log: (line: string) => void, architecture?: 'win64' | 'arm64') => Promise<ProtonRunner>;
-  prepareHighball: (engineRoot: string, appleGptk: string, crossOverLib64: string, bottlesRoot: string, runtimeDlls: RuntimeDllSource, extraEnv: Record<string, string>, log: (line: string) => void, engineOverrideDir: string, d3d12ShimDir: string) => Promise<ProtonRunner>;
+  prepareHighball: (engineRoot: string, appleGptk: string, crossOverLib64: string, bottlesRoot: string, runtimeDlls: RuntimeDllSource, extraEnv: Record<string, string>, log: (line: string) => void, engineOverrideDir: string | undefined, d3d12ShimDir: string) => Promise<ProtonRunner>;
   profiles: () => Promise<MacProfiles>;
   prepareCompatibility?: (request: CompatibilityPackRequest) => Promise<CompatibilityPack | undefined>;
 }
@@ -35,6 +37,7 @@ const defaultDeps: MacRunnerDeps = {
   findCrossOverPreview: () => findCrossOverPreview(),
   findCrossOverPreviewFex: () => findCrossOverPreviewFex(),
   highballInstalled: (dataRoot) => highballEngineInstalled(dataRoot),
+  findMaPC: () => findMaPCEngine(),
   prepareCrossOver: (cx, bottlesRoot, runtimeDlls, log, architecture) => prepareCrossOverRunner(cx, bottlesRoot, runtimeDlls, 'd3dmetal', log, architecture),
   prepareHighball: prepareHighballRunner,
   profiles: () => loadMacProfiles(),
@@ -65,7 +68,8 @@ export async function prepareMacRunner(request: MacRunnerRequest, deps: MacRunne
   const profile = macProfileFor(await deps.profiles(), request.storeId);
   const [stable, preview, previewFex] = await Promise.all([deps.findCrossOver(), deps.findCrossOverPreview?.(), deps.findCrossOverPreviewFex?.()]);
   const highball = deps.highballInstalled(request.dataRoot);
-  const engine = effectiveMacEngine(request.setting, profile, { crossover: Boolean(stable), 'crossover-preview': Boolean(preview), 'crossover-preview-fex': Boolean(previewFex?.supportsArm64), highball: Boolean(highball) });
+  const mapc = await deps.findMaPC?.();
+  const engine = effectiveMacEngine(request.setting, profile, { crossover: Boolean(stable), 'crossover-preview': Boolean(preview), 'crossover-preview-fex': Boolean(previewFex?.supportsArm64), highball: Boolean(highball), mapc: Boolean(mapc) });
   const isPreview = engine === 'crossover-preview' || engine === 'crossover-preview-fex';
   const crossOver = engine === 'crossover-preview-fex' ? previewFex : isPreview ? preview : stable;
   const profileEnv = { ...(profile?.env ?? {}) };
@@ -75,6 +79,14 @@ export async function prepareMacRunner(request: MacRunnerRequest, deps: MacRunne
   const profileText = profile
     ? `profilo ${request.storeId?.toUpperCase()}${profile.note ? ` (${profile.note})` : ''}${Object.keys(profileEnv).length ? `, variabili: ${Object.keys(profileEnv).join(', ')}` : ''}`
     : 'nessun profilo';
+  if (engine === 'mapc') {
+    if (!mapc) throw new Error(MAPC_MISSING);
+    const adapter = await prepareMaPCAdapter(mapc, request.dataRoot);
+    request.log(`Motore Wine: MaPC ${mapc.version} (${mapc.wineVersion || 'Wine'}); D3DMetal ${mapc.d3dmetalVersion || ''} da ${mapc.d3dmetalDir}; ${profileText}.`);
+    // No engine overrides: MACxus must never write inside MaPC's engine folder.
+    const runner = await deps.prepareHighball(adapter.engineRoot, adapter.appleGptkRoot, adapter.lib, adapter.bottlesRoot, runtimeDlls, { ...MAPC_DEFAULT_ENV, ...profileEnv }, request.log, undefined, highballShimDirectory(request.dataRoot));
+    return { runner, engine, profileEnv };
+  }
   if (engine === 'highball') {
     if (!highball) throw new Error(HIGHBALL_MISSING);
     const gptk = appleGptkRoot(crossOver);

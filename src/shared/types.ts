@@ -198,7 +198,7 @@ export interface Settings {
   macEngine?: MacEngine;
 }
 
-export type MacEngine = 'crossover' | 'crossover-preview' | 'crossover-preview-fex' | 'highball';
+export type MacEngine = 'crossover' | 'crossover-preview' | 'crossover-preview-fex' | 'highball' | 'mapc';
 
 /** macOS: state of the optional Highball engine. */
 export interface MacEngineStatus {
@@ -209,6 +209,9 @@ export interface MacEngineStatus {
   crossoverPreviewFexSupported?: boolean;
   crossoverPreviewFexVersion?: string;
   highballInstalled: boolean;
+  mapcInstalled?: boolean;
+  mapcVersion?: string;
+  mapcD3DMetalVersion?: string;
   highballTag: string;
   installing: boolean;
   downloadedBytes?: number;

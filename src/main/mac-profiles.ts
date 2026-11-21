@@ -8,7 +8,7 @@ export const MAC_PROFILE_ENV_KEYS = [
 ] as const;
 const ALLOWED_KEYS = new Set<string>(MAC_PROFILE_ENV_KEYS);
 const VALUE = /^[\w .:+-]{1,64}$/;
-const ENGINES = new Set<string>(['crossover', 'crossover-preview', 'crossover-preview-fex', 'highball']);
+const ENGINES = new Set<string>(['crossover', 'crossover-preview', 'crossover-preview-fex', 'highball', 'mapc']);
 
 export interface MacProfile {
   engine?: MacEngine;
