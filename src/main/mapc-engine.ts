@@ -92,7 +92,7 @@ export interface MaPCAdapter {
 
 /** Writes the symlink adapter under MACxus's own data root. Nothing in MaPC's folder is touched. */
 export async function prepareMaPCAdapter(engine: MaPCEngine, dataRoot: string): Promise<MaPCAdapter> {
-  const root = path.join(dataRoot, 'engines', 'mapc', engine.version);
+  const root = mapcAdapterRoot(dataRoot, engine.version);
   const gptk = path.join(root, 'apple_gptk');
   await fs.mkdir(gptk, { recursive: true });
   await linkTo(path.join(root, 'engine'), engine.wineRoot);
@@ -103,3 +103,62 @@ export async function prepareMaPCAdapter(engine: MaPCEngine, dataRoot: string): 
 
 /** Defaults for this engine; profile and launch options still win (the wrapper uses ${KEY:-value}). */
 export const MAPC_DEFAULT_ENV: Record<string, string> = { CX_ACTIVE_GRAPHICS_BACKEND: 'd3dmetal' };
+
+/** Where MaPC's "Get GStreamer" flow has the official GStreamer runtime installer put it. */
+export const SYSTEM_FRAMEWORKS = '/Library/Frameworks';
+const GSTREAMER_LIB = 'GStreamer.framework/Versions/1.0/lib';
+const GSTREAMER_MARKER = `${GSTREAMER_LIB}/libgstreamer-1.0.0.dylib`;
+const GSTREAMER_LIBAV = `${GSTREAMER_LIB}/gstreamer-1.0/libgstlibav.dylib`;
+export const OFFICIAL_GSTREAMER_URL = 'https://gstreamer.freedesktop.org/download/#macos';
+
+export type MaPCVideoSource = 'system' | 'macxus' | 'missing';
+export interface MaPCVideoStatus { source: MaPCVideoSource; libav: boolean }
+
+/** The adapter's own copy of the pinned video libraries lives in <adapter>/macxus-video/frameworks. */
+export function mapcAdapterRoot(dataRoot: string, version: string): string {
+  return path.join(dataRoot, 'engines', 'mapc', version);
+}
+function macxusVideoRoot(adapterRoot: string): string { return path.join(adapterRoot, 'macxus-video'); }
+
+/**
+ * Video libraries for the MaPC engine. The official GStreamer runtime (what MaPC itself uses, from
+ * /Library/Frameworks) wins; otherwise MACxus' own pinned copy, if the user downloaded it.
+ */
+export function mapcVideoStatus(dataRoot: string, version: string, systemRoot = SYSTEM_FRAMEWORKS): MaPCVideoStatus {
+  if (existsSync(path.join(systemRoot, GSTREAMER_MARKER))) return { source: 'system', libav: existsSync(path.join(systemRoot, GSTREAMER_LIBAV)) };
+  const own = path.join(macxusVideoRoot(mapcAdapterRoot(dataRoot, version)), 'frameworks');
+  if (existsSync(path.join(own, GSTREAMER_MARKER))) return { source: 'macxus', libav: existsSync(path.join(own, GSTREAMER_LIBAV)) };
+  return { source: 'missing', libav: false };
+}
+
+/**
+ * Points <adapter>/frameworks (read by the Highball wrapper) at the chosen video libraries. Never
+ * downloads: a missing GStreamer is reported so the user can install it with MaPC or in MACxus.
+ * A real frameworks folder from an earlier MACxus build is moved to macxus-video/frameworks.
+ */
+export async function linkMaPCVideo(dataRoot: string, version: string, systemRoot = SYSTEM_FRAMEWORKS): Promise<MaPCVideoStatus> {
+  const adapter = mapcAdapterRoot(dataRoot, version);
+  const link = path.join(adapter, 'frameworks');
+  const own = macxusVideoRoot(adapter);
+  await fs.mkdir(adapter, { recursive: true });
+  const stat = await fs.lstat(link).catch(() => undefined);
+  if (stat?.isDirectory() && existsSync(path.join(link, GSTREAMER_MARKER)) && !existsSync(path.join(own, 'frameworks'))) {
+    await fs.mkdir(own, { recursive: true });
+    await fs.rename(link, path.join(own, 'frameworks'));
+  }
+  const status = mapcVideoStatus(dataRoot, version, systemRoot);
+  const target = status.source === 'system' ? systemRoot : status.source === 'macxus' ? path.join(own, 'frameworks') : undefined;
+  const current = await fs.lstat(link).catch(() => undefined);
+  if (current && !current.isSymbolicLink()) {
+    if (target) await fs.rm(link, { recursive: true, force: true });
+    else return status;
+  }
+  if (target) await linkTo(link, target);
+  else if (current?.isSymbolicLink()) await fs.rm(link, { force: true });
+  return status;
+}
+
+/** Folder that receives MACxus' own pinned download (installed as <folder>/frameworks). */
+export function mapcVideoDownloadRoot(dataRoot: string, version: string): string {
+  return macxusVideoRoot(mapcAdapterRoot(dataRoot, version));
+}

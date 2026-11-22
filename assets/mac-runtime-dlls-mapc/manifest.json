@@ -6,12 +6,12 @@
     "twinapi.appcore.dll": "59741523d8ae6abf561581fd955d8d7f9be89baeee1ba04de100c9a8200441ab",
     "windows.web.dll": "70ff7a2d9b0f0597144630dcf388782da116eb558b4a1e57d1ac5942be5c5c01",
     "winhttp.dll": "79e006bc855035f082820c38c9cd4fa10510baef8f60e0a3eee1f8338c88f1e2",
-    "xgameruntime.dll": "4212d9831f4abe112a4a78c053b5506d290c538d7449a739ca96f9146b40d92e"
+    "xgameruntime.dll": "7b4b8ac68dd820b3b9cbf2a8f6133a88ccf898b02ba71cb16ac45f5a6caff016"
   },
   "provenance": {
     "wine": "xodus-gaming/wine b1dd32734a34472a28eb5be9922df06e07ac0834",
     "xgameruntime": "xodus-gaming/xgameruntime 64aebcabb8c66121eae25d3bf0ace4b582ebb0da",
-    "patches": "every non-vkd3d patch in scripts/runtime-patches.lock.json, in order (includes xgameruntime-completion-result-lifetime.patch), then assets/runtime-patches/xgameruntime-xstore-queries.patch",
+    "patches": "every non-vkd3d patch in scripts/runtime-patches.lock.json, in order (includes xgameruntime-completion-result-lifetime.patch), then assets/runtime-patches/xgameruntime-xstore-queries.patch and assets/runtime-patches/xgameruntime-durable-licenses.patch",
     "omitted": "assets/runtime-patches/wine-macos-gs-last-error.patch: MaPC's CrossOver-based Wine keeps the last error in the TEB, so the %gs read returns garbage and game-save folder creation fails",
     "toolchain": "x86_64-w64-mingw32-gcc 13 (win32), stripped"
   }

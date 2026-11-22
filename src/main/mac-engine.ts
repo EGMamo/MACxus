@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { MacEngine } from '../shared/types.js';
 import { BUNDLED_MAPC_RUNTIME_DLLS, bundledRuntimeDllDirectory, findCrossOver, findCrossOverPreview, findCrossOverPreviewFex, prepareCrossOverRunner, runtimeOverrideDirectory, type CrossOverInstall, type RuntimeDllSource } from './crossover.js';
-import { ensureEngineFrameworks, highballEngineInstalled, highballOverrideDirectory, highballShimDirectory, prepareHighballRunner } from './highball-engine.js';
+import { highballEngineInstalled, highballOverrideDirectory, highballShimDirectory, prepareHighballRunner } from './highball-engine.js';
 import { CROSSOVER_MISSING } from './mac-launch.js';
-import { findMaPCEngine, MAPC_DEFAULT_ENV, MAPC_MISSING, prepareMaPCAdapter, type MaPCEngine } from './mapc-engine.js';
+import { findMaPCEngine, linkMaPCVideo, MAPC_DEFAULT_ENV, MAPC_MISSING, prepareMaPCAdapter, type MaPCEngine, type MaPCVideoStatus } from './mapc-engine.js';
 import { effectiveMacEngine, loadMacProfiles, macProfileFor, type MacProfiles } from './mac-profiles.js';
 import type { ProtonRunner } from './proton.js';
 import { prepareGameCompatibilityPack, type CompatibilityPack, type CompatibilityPackRequest } from './game-compatibility-pack.js';
@@ -26,7 +26,7 @@ export interface MacRunnerDeps {
   findCrossOverPreviewFex?: () => Promise<CrossOverInstall | undefined>;
   highballInstalled: (dataRoot: string) => string | undefined;
   findMaPC?: () => Promise<MaPCEngine | undefined>;
-  mapcFrameworks?: (dataRoot: string, engineRoot: string) => Promise<boolean>;
+  mapcVideo?: (dataRoot: string, version: string) => Promise<MaPCVideoStatus>;
   mapcRuntimeDlls?: (runtimeDllDir: string) => Promise<string | undefined>;
   prepareCrossOver: (cx: CrossOverInstall, bottlesRoot: string, runtimeDlls: RuntimeDllSource, log: (line: string) => void, architecture?: 'win64' | 'arm64') => Promise<ProtonRunner>;
   prepareHighball: (engineRoot: string, appleGptk: string, crossOverLib64: string, bottlesRoot: string, runtimeDlls: RuntimeDllSource, extraEnv: Record<string, string>, log: (line: string) => void, engineOverrideDir: string | undefined, d3d12ShimDir: string) => Promise<ProtonRunner>;
@@ -40,7 +40,7 @@ const defaultDeps: MacRunnerDeps = {
   findCrossOverPreviewFex: () => findCrossOverPreviewFex(),
   highballInstalled: (dataRoot) => highballEngineInstalled(dataRoot),
   findMaPC: () => findMaPCEngine(),
-  mapcFrameworks: (dataRoot, engineRoot) => ensureEngineFrameworks(dataRoot, engineRoot),
+  mapcVideo: (dataRoot, version) => linkMaPCVideo(dataRoot, version),
   mapcRuntimeDlls: (runtimeDllDir) => bundledRuntimeDllDirectory(runtimeDllDir, BUNDLED_MAPC_RUNTIME_DLLS),
   prepareCrossOver: (cx, bottlesRoot, runtimeDlls, log, architecture) => prepareCrossOverRunner(cx, bottlesRoot, runtimeDlls, 'd3dmetal', log, architecture),
   prepareHighball: prepareHighballRunner,
@@ -87,9 +87,12 @@ export async function prepareMacRunner(request: MacRunnerRequest, deps: MacRunne
     if (!mapc) throw new Error(MAPC_MISSING);
     const adapter = await prepareMaPCAdapter(mapc, request.dataRoot);
     try {
-      if (await deps.mapcFrameworks?.(request.dataRoot, adapter.engineRoot)) request.log('Librerie video (GStreamer) installate per il motore MaPC.');
+      const video = await deps.mapcVideo?.(request.dataRoot, mapc.version);
+      if (video?.source === 'system') request.log(`Video: GStreamer di sistema (${video.libav ? 'con' : 'senza'} gst-libav), lo stesso usato da MaPC.`);
+      else if (video?.source === 'macxus') request.log('Video: librerie GStreamer scaricate da MACxus.');
+      else if (video) request.log('Video: GStreamer non installato; i filmati potrebbero restare neri. Installalo da MaPC (Impostazioni → Get GStreamer) o da MACxus (Impostazioni → Motore Wine).');
     } catch (error) {
-      request.log(`Librerie video per il motore MaPC non disponibili (${(error as Error).message}); i video potrebbero restare neri.`);
+      request.log(`Video: impossibile collegare GStreamer (${(error as Error).message}).`);
     }
     const mapcDlls = await deps.mapcRuntimeDlls?.(request.runtimeDllDir);
     if (mapcDlls) runtimeDlls.bundledDir = mapcDlls;

@@ -1,6 +1,6 @@
 import { useI18n } from './i18n';
 import { useState } from 'react';
-import { ArrowDownToLine, Check, CircleAlert, Cpu, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowDownToLine, Check, CircleAlert, Cpu, ExternalLink, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { MacEngine, MacEngineStatus } from '../shared/types';
 
 const message = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error);
@@ -17,6 +17,13 @@ export function MacEngineCard({ engine, status }: { engine?: MacEngine; status?:
     if (next === current) return;
     setBusy('choose'); setError(undefined);
     try { await window.launcher.updateSettings({ macEngine: next }); }
+    catch (failure) { setError(message(failure)); }
+    finally { setBusy(undefined); }
+  }
+
+  async function installVideo() {
+    setBusy('video'); setError(undefined);
+    try { await window.launcher.installMapcVideo(); }
     catch (failure) { setError(message(failure)); }
     finally { setBusy(undefined); }
   }
@@ -52,6 +59,19 @@ export function MacEngineCard({ engine, status }: { engine?: MacEngine; status?:
     <p className="fine-print">{status?.crossoverPreviewInstalled ? t("CrossOver Preview detected ({value0}). Uses a separate bottle from regular CrossOver.", { value0: status.crossoverPreviewVersion || t("Unknown version") }) : t("CrossOver Preview was not detected in Applications. Install it, then refresh engine detection.")}</p>
     {status?.crossoverPreviewFexSupported ? <p className="fine-print">{t("FEX/ARM Preview detected ({value0}). Uses its own ARM64 bottle. Game compatibility may differ from Rosetta.", { value0: status.crossoverPreviewFexVersion || t("Unknown version") })}</p> : null}
     <p className="fine-print">{status?.mapcInstalled ? t("MaPC engine detected ({value0}, D3DMetal {value1}). Uses MaPC’s Wine and D3DMetal on a separate bottle; CrossOver is not needed. MaPC’s own files are never modified.", { value0: status.mapcVersion || t("Unknown version"), value1: status.mapcD3DMetalVersion || t("Unknown version") }) : t("MaPC engine with D3DMetal was not detected. Set up MaPC’s extended engine and D3DMetal, then refresh engine detection.")}</p>
+    {status?.mapcInstalled ? <div className="mapc-video">
+      {status.mapcVideo === 'system'
+        ? <p className="fine-print"><Check /> {' '}{status.mapcVideoLibav ? t("Game videos: uses the official GStreamer installed for MaPC.") : t("Game videos: uses the official GStreamer installed for MaPC, but without its FFmpeg plugin (gst-libav), so H.264 and WMV9 videos won’t play. Reinstall it with all components.")}</p>
+        : status.mapcVideo === 'macxus'
+          ? <p className="fine-print"><Check /> {' '}{t("Game videos: uses the GStreamer copy downloaded by MACxus. The official GStreamer, if you install it for MaPC, takes priority.")}</p>
+          : <>
+            <p className="fine-print">{t("Game videos need GStreamer, which isn’t installed. Install the official runtime the way MaPC does (MaPC → Settings → Get GStreamer), or let MACxus download its pinned copy (about 85 MB, verified with SHA-256). Some video formats it decodes are covered by patents in some countries.")}</p>
+            <div className="button-row end">
+              <a className="primary" href="https://gstreamer.freedesktop.org/download/#macos" target="_blank" rel="noopener noreferrer"><ExternalLink />{t("Get GStreamer (official, as in MaPC)")}</a>
+              <button disabled={Boolean(busy) || Boolean(status.mapcVideoInstalling)} onClick={() => void installVideo()}>{busy === 'video' || status.mapcVideoInstalling ? <LoaderCircle className="spin" /> : <ArrowDownToLine />}{t("Download with MACxus")}</button>
+            </div>
+          </>}
+    </div> : null}
     {current === 'mapc' && status && !status.mapcInstalled ? <div className="alert amber"><CircleAlert /><span>{t("The MaPC engine is selected but was not found.")}</span></div> : null}
     {current === 'crossover-preview' || current === 'crossover-preview-fex' ? <p className="fine-print">{t("Preview selection overrides automatic engine recommendations. Per-game environment fixes still apply.")}</p> : null}
     <div className="button-row"><button className="secondary" disabled={Boolean(busy)} onClick={() => void refresh()}>{busy === 'refresh' ? <LoaderCircle className="spin" /> : <RefreshCw />}{t("Refresh engine detection")}</button></div>

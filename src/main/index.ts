@@ -19,8 +19,8 @@ import { run, spawnTracked } from './process.js';
 import { inspectGameDirectory, StateStore } from './store.js';
 import { RuntimeManager } from './runtime.js';
 import { prepareProtonRunner, syncPrefixUserLocale, syncUnrealCultureGameIni, type ProtonRunner } from './proton.js';
-import { findMaPCEngine, type MaPCEngine } from './mapc-engine.js';
-import { highballEngineInstalled, HIGHBALL_ENGINE_TAG, installHighballEngine } from './highball-engine.js';
+import { findMaPCEngine, linkMaPCVideo, mapcVideoDownloadRoot, mapcVideoStatus, type MaPCEngine } from './mapc-engine.js';
+import { ensureEngineFrameworks, highballEngineInstalled, HIGHBALL_ENGINE_TAG, installHighballEngine } from './highball-engine.js';
 import { prepareMacRunner } from './mac-engine.js';
 import { macRuntimeAvailable, runtimeDllDirectory, serviceSocketPathFits, syncMacDualSenseCompatibility } from './mac-launch.js';
 import { CatalogService } from './catalog.js';
@@ -252,7 +252,9 @@ function macEngineStatus(): MacEngineStatus {
     crossoverInstalled: Boolean(detectedCrossOver.standard), crossoverVersion: detectedCrossOver.standard?.version,
     crossoverPreviewInstalled: Boolean(detectedCrossOver.preview), crossoverPreviewVersion: detectedCrossOver.preview?.version,
     crossoverPreviewFexSupported: Boolean(detectedCrossOver.fex), crossoverPreviewFexVersion: detectedCrossOver.fex?.version,
-    mapcInstalled: Boolean(detectedMaPC), mapcVersion: detectedMaPC?.version, mapcD3DMetalVersion: detectedMaPC?.d3dmetalVersion };
+    mapcInstalled: Boolean(detectedMaPC), mapcVersion: detectedMaPC?.version, mapcD3DMetalVersion: detectedMaPC?.d3dmetalVersion,
+    ...(detectedMaPC ? (() => { const video = mapcVideoStatus(path.dirname(store.settings.runtimeRoot), detectedMaPC.version); return { mapcVideo: video.source, mapcVideoLibav: video.libav }; })() : {}),
+    mapcVideoInstalling: mapcVideoInstalling || undefined };
 }
 async function installHighball(): Promise<void> {
   if (process.platform !== 'darwin') throw Error('Il motore Highball è disponibile solo su macOS.');
@@ -269,6 +271,20 @@ async function installHighball(): Promise<void> {
     highballInstall = { installing: false, error: error instanceof Error ? error.message : String(error) };
     throw error;
   } finally { emitSnapshot(); }
+}
+
+let mapcVideoInstalling = false;
+/** Downloads MACxus' pinned GStreamer copy for the MaPC engine (used only when the official runtime is absent). */
+async function installMapcVideo(): Promise<void> {
+  if (process.platform !== 'darwin') throw Error('Disponibile solo su macOS.');
+  if (!detectedMaPC) throw Error('Motore MaPC non rilevato.');
+  if (mapcVideoInstalling) throw Error('Download già in corso.');
+  mapcVideoInstalling = true; emitSnapshot();
+  try {
+    const dataRoot = path.dirname(store.settings.runtimeRoot);
+    await ensureEngineFrameworks(dataRoot, mapcVideoDownloadRoot(dataRoot, detectedMaPC.version));
+    await linkMaPCVideo(dataRoot, detectedMaPC.version);
+  } finally { mapcVideoInstalling = false; emitSnapshot(); }
 }
 
 let volumeCache: VolumeInfo[] = [];
@@ -1399,6 +1415,7 @@ function registerDemoIpc(catalogMarket: () => string): void {
   ipcMain.handle('add-to-steam', () => { throw new Error('Steam integration is unavailable in demo mode.'); });
   ipcMain.handle('install-game-vc-runtime', () => {});
   ipcMain.handle('install-highball-engine', () => { throw new Error('Non disponibile in modalità demo.'); });
+  ipcMain.handle('install-mapc-video', () => { throw new Error('Non disponibile in modalità demo.'); });
   ipcMain.handle('mac-engines-refresh', () => snapshot().macEngine);
   ipcMain.handle('cancel-game', () => {});
   ipcMain.handle('update-settings', async (_event, patch: Partial<Settings>) => {
@@ -1804,6 +1821,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('list-volumes', () => process.platform === 'darwin' ? refreshVolumes() : []);
   ipcMain.handle('install-highball-engine', () => installHighball());
+  ipcMain.handle('install-mapc-video', () => installMapcVideo());
   ipcMain.handle('mac-engines-refresh', async () => { const status = await refreshMacEngineDetection(); emitSnapshot(); return status; });
   ipcMain.handle('set-install-root', async (_event, root: string) => {
     if (process.platform !== 'darwin') throw Error('La scelta del disco è disponibile solo su macOS.');

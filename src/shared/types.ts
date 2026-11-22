@@ -212,6 +212,10 @@ export interface MacEngineStatus {
   mapcInstalled?: boolean;
   mapcVersion?: string;
   mapcD3DMetalVersion?: string;
+  /** GStreamer for the MaPC engine: the official runtime MaPC uses, MACxus' own copy, or none. */
+  mapcVideo?: 'system' | 'macxus' | 'missing';
+  mapcVideoLibav?: boolean;
+  mapcVideoInstalling?: boolean;
   highballTag: string;
   installing: boolean;
   downloadedBytes?: number;
@@ -420,6 +424,7 @@ export interface LauncherApi {
   updateBackend(): Promise<void>;
   rebuildBackend(): Promise<void>;
   installHighballEngine(): Promise<void>;
+  installMapcVideo(): Promise<void>;
   refreshMacEngines(): Promise<MacEngineStatus>;
   refreshRuntime(): Promise<RuntimeStatus>;
   checkRuntimeUpdate(): Promise<RuntimeStatus>;

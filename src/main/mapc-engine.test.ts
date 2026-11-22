@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, readFile, readlink, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findMaPCEngine, prepareMaPCAdapter } from './mapc-engine.js';
+import { lstat } from 'node:fs/promises';
+import { findMaPCEngine, linkMaPCVideo, mapcVideoDownloadRoot, mapcVideoStatus, prepareMaPCAdapter } from './mapc-engine.js';
 import { prepareMacRunner } from './mac-engine.js';
 
 async function touch(file: string) { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, ''); }
@@ -56,7 +57,7 @@ describe('MaPC engine', () => {
       findCrossOver: async () => undefined,
       highballInstalled: () => undefined,
       findMaPC: async () => engine,
-      mapcFrameworks: async (_data, root) => { frameworks.push(root); return true; },
+      mapcVideo: async (_data, version) => { frameworks.push(version); return { source: 'system', libav: true }; },
       mapcRuntimeDlls: async () => '/bundled/mapc',
       prepareCrossOver: async () => { throw Error('CrossOver must not be used'); },
       prepareHighball: async (...args) => { calls.push(args); return { command: 'runner', compatibilityDataPath: 'prefix' }; },
@@ -66,7 +67,7 @@ describe('MaPC engine', () => {
     expect(calls[0][2]).toBe(path.join(engine.wineRoot, 'lib'));
     expect(calls[0][5]).toMatchObject({ CX_ACTIVE_GRAPHICS_BACKEND: 'd3dmetal' });
     expect(calls[0][7]).toBeUndefined();
-    expect(frameworks).toEqual([path.join(data, 'engines', 'mapc', '2.0.2')]);
+    expect(frameworks).toEqual(['2.0.2']);
     expect((calls[0][4] as { bundledDir?: string }).bundledDir).toBe('/bundled/mapc');
   });
 
@@ -79,5 +80,36 @@ describe('MaPC engine', () => {
     for (const [name, sha] of Object.entries(manifest.sha256)) {
       expect(createHash('sha256').update(await readFile(path.join(dir, name))).digest('hex')).toBe(sha);
     }
+  });
+
+  describe('video libraries', () => {
+    async function gstreamer(root: string, libav = true) {
+      await touch(path.join(root, 'GStreamer.framework/Versions/1.0/lib/libgstreamer-1.0.0.dylib'));
+      if (libav) await touch(path.join(root, 'GStreamer.framework/Versions/1.0/lib/gstreamer-1.0/libgstlibav.dylib'));
+    }
+
+    it('prefers the official GStreamer that MaPC uses and never downloads', async () => {
+      const data = await mkdtemp(path.join(os.tmpdir(), 'macxus-'));
+      const system = await mkdtemp(path.join(os.tmpdir(), 'frameworks-'));
+      await gstreamer(system, false);
+      await gstreamer(path.join(mapcVideoDownloadRoot(data, '2.0.2'), 'frameworks'));
+      expect(await linkMaPCVideo(data, '2.0.2', system)).toEqual({ source: 'system', libav: false });
+      expect(await readlink(path.join(data, 'engines/mapc/2.0.2/frameworks'))).toBe(system);
+    });
+
+    it('falls back to the MACxus copy, migrating an earlier frameworks folder', async () => {
+      const data = await mkdtemp(path.join(os.tmpdir(), 'macxus-'));
+      const none = path.join(data, 'no-system');
+      await gstreamer(path.join(data, 'engines/mapc/2.0.2/frameworks'));
+      expect(await linkMaPCVideo(data, '2.0.2', none)).toEqual({ source: 'macxus', libav: true });
+      expect((await lstat(path.join(data, 'engines/mapc/2.0.2/frameworks'))).isSymbolicLink()).toBe(true);
+      expect(mapcVideoStatus(data, '2.0.2', none).source).toBe('macxus');
+    });
+
+    it('reports missing video libraries without creating a link', async () => {
+      const data = await mkdtemp(path.join(os.tmpdir(), 'macxus-'));
+      expect(await linkMaPCVideo(data, '2.0.2', path.join(data, 'none'))).toEqual({ source: 'missing', libav: false });
+      await expect(lstat(path.join(data, 'engines/mapc/2.0.2/frameworks'))).rejects.toThrow();
+    });
   });
 });
