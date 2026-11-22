@@ -133,6 +133,8 @@ export interface RuntimeDllSource {
 }
 
 const BUNDLED_RUNTIME_DLLS = fileURLToPath(new URL('../../assets/mac-runtime-dlls', import.meta.url));
+/** Same DLLs built for the MaPC engine (no %gs last-error patch, XAsync completion fix); see its manifest. */
+export const BUNDLED_MAPC_RUNTIME_DLLS = fileURLToPath(new URL('../../assets/mac-runtime-dlls-mapc', import.meta.url));
 
 /**
  * The bundled DLLs are full builds of one Nexus runtime release plus the macOS

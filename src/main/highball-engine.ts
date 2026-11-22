@@ -198,6 +198,21 @@ async function installEngine(
   }
 }
 
+/**
+ * Installs the pinned runtime frameworks (GLib/GStreamer…) into <engineRoot>/frameworks when
+ * missing. Used for engines that ship without them, such as the MaPC engine adapter.
+ */
+export async function ensureEngineFrameworks(
+  dataRoot: string,
+  engineRoot: string,
+  fetcher: Fetcher = fetch,
+  frameworks: HighballFrameworks = HIGHBALL_FRAMEWORKS,
+): Promise<boolean> {
+  if (existsSync(path.join(engineRoot, 'frameworks', FRAMEWORKS_MARKER))) return false;
+  await installFrameworks(dataRoot, engineRoot, frameworks, fetcher, undefined);
+  return true;
+}
+
 /** Extracts only the archive's frameworks folder and swaps it in as <engine>/frameworks. */
 async function installFrameworks(
   dataRoot: string,

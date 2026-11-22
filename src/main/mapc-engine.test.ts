@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, readlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, readlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -50,10 +51,13 @@ describe('MaPC engine', () => {
     const engine = (await findMaPCEngine(await fakeMaPC({ '2.0.2': ['d3dMetal'] })))!;
     const data = await mkdtemp(path.join(os.tmpdir(), 'macxus-'));
     const calls: unknown[][] = [];
+    const frameworks: string[] = [];
     const result = await prepareMacRunner({ setting: 'mapc', storeId: undefined, dataRoot: data, runtimeDllDir: data, log: () => undefined }, {
       findCrossOver: async () => undefined,
       highballInstalled: () => undefined,
       findMaPC: async () => engine,
+      mapcFrameworks: async (_data, root) => { frameworks.push(root); return true; },
+      mapcRuntimeDlls: async () => '/bundled/mapc',
       prepareCrossOver: async () => { throw Error('CrossOver must not be used'); },
       prepareHighball: async (...args) => { calls.push(args); return { command: 'runner', compatibilityDataPath: 'prefix' }; },
       profiles: async () => ({}),
@@ -62,5 +66,18 @@ describe('MaPC engine', () => {
     expect(calls[0][2]).toBe(path.join(engine.wineRoot, 'lib'));
     expect(calls[0][5]).toMatchObject({ CX_ACTIVE_GRAPHICS_BACKEND: 'd3dmetal' });
     expect(calls[0][7]).toBeUndefined();
+    expect(frameworks).toEqual([path.join(data, 'engines', 'mapc', '2.0.2')]);
+    expect((calls[0][4] as { bundledDir?: string }).bundledDir).toBe('/bundled/mapc');
+  });
+
+  it('ships a MaPC DLL set whose files match its manifest', async () => {
+    const dir = path.join(process.cwd(), 'assets', 'mac-runtime-dlls-mapc');
+    const manifest = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8')) as { runtime: string; sha256: Record<string, string> };
+    const generic = JSON.parse(await readFile(path.join(process.cwd(), 'assets', 'mac-runtime-dlls', 'manifest.json'), 'utf8')) as { runtime: string; sha256: Record<string, string> };
+    expect(manifest.runtime).toBe(generic.runtime);
+    expect(Object.keys(manifest.sha256).sort()).toEqual(Object.keys(generic.sha256).sort());
+    for (const [name, sha] of Object.entries(manifest.sha256)) {
+      expect(createHash('sha256').update(await readFile(path.join(dir, name))).digest('hex')).toBe(sha);
+    }
   });
 });
