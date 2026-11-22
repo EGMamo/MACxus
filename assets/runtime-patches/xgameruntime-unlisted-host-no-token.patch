@@ -1,0 +1,24 @@
+--- a/dlls/xgameruntime/xuser.c
++++ b/dlls/xgameruntime/xuser.c
+@@ -1814,7 +1814,20 @@
+                 }
+                 if (FAILED(hr = WindowsCreateStringReference( typeW, ARRAY_SIZE(typeW) - 1, &typeHeader, &info.tokenType ))) goto complete;
+             }
+-            if (info.tokenType && FAILED(hr = IUser_GetAuthorization( &context->user->IUser_iface, WindowsGetStringRawBuffer(info.relyingParty, NULL), &auth ))) goto complete;
++            if (info.tokenType && FAILED(hr = IUser_GetAuthorization( &context->user->IUser_iface, WindowsGetStringRawBuffer(info.relyingParty, NULL), &auth )))
++            {
++                /* The web-origin relying party is only our guess for a host missing from
++                 * the endpoint table. When XSTS rejects it, report the GDK's "no token
++                 * required" result instead of a sign-in failure, so the title sends the
++                 * request without an Authorization header (007 First Light's Azure blob
++                 * storage rejects any "Bearer:" value). Configured endpoints still fail. */
++                if (partyBuf)
++                {
++                    WARN( "no XSTS token for unlisted host %s (hr %#lx).\n", debugstr_a( context->url ), hr );
++                    hr = E_GAMEUSER_NO_TOKEN_REQUIRED;
++                }
++                goto complete;
++            }
+ 
+             if (context->isUtf16)
+             {
